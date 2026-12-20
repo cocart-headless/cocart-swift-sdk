@@ -8,6 +8,7 @@ import Foundation
 /// - `paymentPending`: the gateway hasn't confirmed the payment yet.
 /// - `paymentFailed`: the gateway declined the payment. See `errorCode`.
 /// - `paymentMethodChanged`: a subscription's payment method changed.
+/// - `paymentMethodAdded`: a payment method was saved to the customer's account.
 public struct PaymentResultCode: RawRepresentable, Hashable, ExpressibleByStringLiteral, CustomStringConvertible {
     /// The value as the API sends it, e.g. `action_required`.
     public let rawValue: String
@@ -23,10 +24,12 @@ public struct PaymentResultCode: RawRepresentable, Hashable, ExpressibleByString
     public static let paymentPending: PaymentResultCode = "payment_pending"
     public static let paymentFailed: PaymentResultCode = "payment_failed"
     public static let paymentMethodChanged: PaymentResultCode = "payment_method_changed"
+    public static let paymentMethodAdded: PaymentResultCode = "payment_method_added"
 }
 
 /// The outcome of a call that takes payment: placing an order, paying for an unpaid order,
-/// returning from an off-site step, or changing a subscription's payment method (CoCart Plus 2.0).
+/// returning from an off-site step, changing a subscription's payment method, or saving a payment
+/// method to the customer's account (CoCart Plus 2.0).
 ///
 /// Read from the response's `result`. A declined card is a result (`isFailed`), not an error:
 /// errors are kept for requests the store refuses before it tries to take payment.
@@ -35,10 +38,12 @@ public struct PaymentResultCode: RawRepresentable, Hashable, ExpressibleByString
 /// `clientSecret`, `orderKey`, `actionData` or the response, and shows `redirectUrl` with its
 /// query values hidden: they can all carry the order key or the payment's secret.
 public struct CheckoutResult {
-    /// `result.code`: `order_placed`, `action_required`, `payment_pending`, `payment_failed`, or
-    /// `payment_method_changed` for a subscription. A response without one reads as `payment_failed`.
+    /// `result.code`: `order_placed`, `action_required`, `payment_pending`, `payment_failed`,
+    /// `payment_method_changed` for a subscription, or `payment_method_added` for a saved payment
+    /// method. A response without one reads as `payment_failed`.
     public let code: PaymentResultCode
-    /// The document returned: `order`, or `subscription` after a subscription's payment method change.
+    /// The document returned: `order`, `subscription` after a subscription's payment method change,
+    /// or `saved_payment_method` after adding one.
     public let object: String?
     /// The order's ID, when the document is an order.
     public let orderId: Int?
@@ -50,6 +55,8 @@ public struct CheckoutResult {
     public let orderStatus: String?
     /// The subscription's ID, when the document is a subscription.
     public let subscriptionId: Int?
+    /// The saved payment method's ID, when the document is one. `nil` until it is saved.
+    public let paymentMethodId: Int?
     /// Where to send the customer: the off-site step when `needsRedirect`, otherwise the page
     /// to show once the payment is done (the order-received page, or the gateway's own). Only
     /// ever an https or http address.
@@ -76,13 +83,13 @@ public struct CheckoutResult {
     public let actionType: String?
     /// What the action needs, e.g. `client_secret` or `redirect`.
     public let actionData: [String: Any]?
-    /// The raw response: the order, or the subscription.
+    /// The raw response: the order, the subscription, or the saved payment method.
     public let response: CoCartResponse
 
     /// Paid, nothing to pay, or held for review or offline payment: the order is placed (or
-    /// the subscription's payment method changed).
+    /// the subscription's payment method changed, or the payment method was saved).
     public var isComplete: Bool {
-        (code == .orderPlaced || code == .paymentMethodChanged) && actionType == nil
+        [.orderPlaced, .paymentMethodChanged, .paymentMethodAdded].contains(code) && actionType == nil
     }
 
     /// The order is placed but not paid yet: the customer pays outside the checkout. With
@@ -116,7 +123,7 @@ public struct CheckoutResult {
         let actionData = action?["data"] as? [String: Any]
         let error = result["error"] as? [String: Any]
         let object = text(data["object"])
-        let isOrder = object != "subscription"
+        let isOrder = object != "subscription" && object != "saved_payment_method"
         let code = PaymentResultCode(text(result["code"]) ?? PaymentResultCode.paymentFailed.rawValue)
         let status = data["status"] as? [String: Any]
         let number = text(data["number"]) ?? integer(data["number"]).map(String.init)
@@ -129,7 +136,8 @@ public struct CheckoutResult {
             orderKey: isOrder ? text(data["key"]) : nil,
             orderNumber: isOrder ? number : nil,
             orderStatus: isOrder ? text(status?["code"]) : nil,
-            subscriptionId: isOrder ? nil : integer(data["id"]),
+            subscriptionId: object == "subscription" ? integer(data["id"]) : nil,
+            paymentMethodId: object == "saved_payment_method" ? integer(data["id"]) : nil,
             redirectUrl: code == .actionRequired
                 ? offSite ?? webUrl(result["redirect_url"])
                 : webUrl(result["redirect_url"]) ?? offSite,
@@ -185,6 +193,7 @@ extension CheckoutResult: CustomStringConvertible, CustomDebugStringConvertible,
         add("orderNumber", orderNumber)
         add("orderStatus", orderStatus)
         add("subscriptionId", subscriptionId)
+        add("paymentMethodId", paymentMethodId)
         add("redirectUrl", redirectUrl.map(HTTPClient.redactQuery))
         add("clientSecret", clientSecret.map { _ in "***" })
         add("intentType", intentType)

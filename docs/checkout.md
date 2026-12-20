@@ -131,7 +131,7 @@ checkout.get("total_lines")                 // display lines: key, label, amount
 checkout.get("customer.billing")
 ```
 
-`get(currency:formatted:thumb:)` takes optional parameters: `currency` shows prices in another currency (multi-currency stores), `formatted: true` gives amounts formatted for display (`"$18.00"`) instead of minor units (`"1800"`), and `thumb: false` leaves each item's `featured_image` empty.
+`get(currency:formatted:thumb:)` takes optional parameters: `currency` shows prices in another currency (the store's own, or another one a plugin on the store adds; any other is `400 cocart_invalid_currency`), `formatted: true` gives amounts formatted for display (`"$18.00"`) instead of minor units (`"1800"`), and `thumb: false` leaves each item's `featured_image` empty.
 
 Save what the customer has entered so far, without placing the order. The totals, taxes and shipping rates update to match:
 
@@ -192,12 +192,13 @@ Shipping methods work as in the [cart](cart.md).
 | Charge a new WooPayments card | `wcpay-payment-method` | The payment method ID |
 | Charge a saved payment method | `wc-{gateway}-payment-token` | The saved method's `id` |
 | Save the new card for later | `wc-{gateway}-new-payment-method` | `true` |
+| Charge a new card with WooCommerce Authorize.Net (CIM) | `wc-authorize-net-cim-credit-card-payment-nonce`, `-payment-descriptor`, `-last-four`, `-card-type`, `-expiry` | The payment nonce and descriptor from Authorize.Net's Accept SDK (not a WordPress nonce; it works once, for 15 minutes), and the card's last four digits, type (`visa`) and expiry (`12/30`) |
 
 Offline gateways (`bacs`, `cheque`, `cod`) need no `payment_data`. A free order (`payment.needs_payment` is `false`) needs neither `payment_method` nor `payment_data`. Calling `placeOrder(_:)` again for the same cart updates the same order rather than creating a second one.
 
 ## Reading the Result
 
-`placeOrder(_:)`, `payForOrder(_:_:_:)`, `confirmReturn(_:)` and `account().updateSubscriptionPaymentMethod(_:_:)` return a `CheckoutResult`, read from the `result` the store sends with the order (or the subscription). A declined card is a result, not a thrown error.
+`placeOrder(_:)`, `payForOrder(_:_:_:)`, `confirmReturn(_:)`, `account().updateSubscriptionPaymentMethod(_:_:)` and `account().addPaymentMethod(_:)` return a `CheckoutResult`, read from the `result` the store sends with the order (or the subscription). A declined card is a result, not a thrown error.
 
 ```swift
 if result.isComplete {
@@ -219,16 +220,17 @@ if result.isComplete {
 
 | Property | Meaning |
 |---|---|
-| `code` | `result.code` as sent, a `PaymentResultCode`: `.orderPlaced`, `.actionRequired`, `.paymentPending`, `.paymentFailed` or, for a subscription, `.paymentMethodChanged`. Open-ended: a value a gateway adds comes through as it is (`code.rawValue`). A response without one reads as `.paymentFailed` |
-| `isComplete` | `order_placed` (paid, nothing to pay, or held for review or offline payment) or `payment_method_changed`, with no action left for the customer |
+| `code` | `result.code` as sent, a `PaymentResultCode`: `.orderPlaced`, `.actionRequired`, `.paymentPending`, `.paymentFailed`, `.paymentMethodChanged` for a subscription, or `.paymentMethodAdded` for a saved payment method. Open-ended: a value a gateway adds comes through as it is (`code.rawValue`). A response without one reads as `.paymentFailed` |
+| `isComplete` | `order_placed` (paid, nothing to pay, or held for review or offline payment), `payment_method_changed` or `payment_method_added`, with no action left for the customer |
 | `isAwaitingPayment` | `order_placed` **with** an action: the order is placed, but the customer still pays (Stripe wallets and vouchers, BLIK, Mercado Pago Pix and tickets, a Mollie bank transfer…). See [Wallets, Vouchers and Bank Transfers](#wallets-vouchers-and-bank-transfers) |
 | `needsConfirmation` | `action_required` with a `clientSecret`: confirm it in the app, then make the same call again |
 | `needsRedirect` | `action_required` with no `clientSecret` and an off-site address: send the customer to `redirectUrl`, then call `confirmReturn(_:)` |
 | `isPending` | `payment_pending`: the gateway hasn't confirmed yet; confirm again shortly |
 | `isFailed` | `payment_failed`: show `message`; the order can be paid again |
-| `object` | `order`, or `subscription` after a subscription's payment method change |
+| `object` | `order`, `subscription` after a subscription's payment method change, or `saved_payment_method` after adding one |
 | `orderId`, `orderKey`, `orderNumber`, `orderStatus` | The order's `id`, `key`, `number` and `status.code` (e.g. `processing`, `on-hold`, `pending`), when `object` is `order` |
 | `subscriptionId` | The subscription's `id`, when `object` is `subscription` |
+| `paymentMethodId` | The saved payment method's ID, when the document is one. `nil` until it is saved |
 | `redirectUrl` | With `action_required`, the off-site step; otherwise the page to show once the payment is done (the order-received page, or the gateway's own). Only ever an `https` or `http` address: anything else in the response (a `javascript:` URL, another app's link) is left out |
 | `clientSecret`, `intentType` | For [3D Secure in the app](#3d-secure-in-the-app), or a payment the customer makes in the app |
 | `paymentMethodType` | The Stripe payment method to pay with when `isAwaitingPayment`: `cashapp`, `wechat_pay`, `boleto`, `oxxo` or `multibanco` |
@@ -339,6 +341,10 @@ They come from `getPaymentMethods()`: each method's `saved_tokens`, with `suppor
 
 Pay with one with `"payment_data": ["wc-stripe-payment-token": method.id]`. To save a new card, add `"wc-stripe-new-payment-method": true`.
 
+The order and the saved payment method must both be the logged-in customer's. Otherwise the payment fails (`payment_failed`), also when paying an unpaid order with its key.
+
+To list, add or delete them, or choose the default, without an order, see [Saved Payment Methods](account.md#saved-payment-methods).
+
 ## The Thank-You Screen
 
 ```swift
@@ -400,11 +406,9 @@ do {
 
 | Code | Meaning |
 |---|---|
-| `cocart_cant_checkout_empty_cart` | The cart is empty |
-| `cocart_address_field_required`, `cocart_invalid_address_fields` | A required address field is missing or wrong (see `fields`) |
-| `cocart_invalid_email_address`, `cocart_invalid_phone_number` | Invalid email or phone |
-| `cocart_invalid_billing_postcode`, `cocart_invalid_billing_country_code` | Invalid billing postcode or country |
-| `cocart_invalid_shipping_postcode`, `cocart_invalid_shipping_country_code` | Invalid shipping postcode or country |
+| `cocart_cart_empty` (409) | The cart is empty |
+| `cocart_field_required`, `cocart_invalid_address_fields` | A required field is missing, or an address field is wrong, such as the postcode or country (see `fields`) |
+| `cocart_invalid_email`, `cocart_invalid_phone_number` | Invalid email or phone |
 | `cocart_no_shipping_method`, `cocart_invalid_shipping_method` | No shipping method, or one that doesn't apply |
 | `cocart_invalid_payment_method`, `cocart_payment_method_not_available`, `cocart_payment_method_disabled` | The payment method can't be used |
 | `cocart_payment_method_no_subscription_support` | The cart has a subscription and the gateway can't renew it |

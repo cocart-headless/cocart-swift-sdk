@@ -224,7 +224,7 @@ let rateLimit = response.getRateLimit()
 // RateLimitInfo(limit: 25, remaining: 24, reset: 1791108883, retryAfter: nil)
 ```
 
-`reset` is the Unix time the window resets, and `retryAfter` the seconds to wait after a 429. Exceeding the limit throws `.rateLimited(retryAfter:)`, read from `RateLimit-Retry-After` (what CoCart Plus sends), or from `Retry-After` when that is all a proxy sends.
+`reset` is the Unix time the window resets, and `retryAfter` the seconds to wait after a 429. Exceeding the limit throws `.rateLimited(retryAfter:)`, read from `RateLimit-Retry-After` (what CoCart Plus sends), or from `Retry-After` when that is all a proxy sends, or from `data.retry_after` in the response without either.
 
 ### Fields at Fault
 

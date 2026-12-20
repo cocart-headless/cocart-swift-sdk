@@ -132,14 +132,14 @@ final class CheckoutOutcomeTests: XCTestCase {
 
     func testAnErrorTheStoreAnsweredWithIsKept() async throws {
         MockURLProtocol.requestHandler = { req in
-            self.reply(req, status: 400, body: #"{"code":"cocart_cant_checkout_empty_cart","message":"Cannot checkout with empty cart.","data":{"status":400}}"#)
+            self.reply(req, status: 400, body: #"{"code":"cocart_cart_empty","message":"Cannot checkout with empty cart.","data":{"status":400}}"#)
         }
 
         do {
             _ = try await makeCheckout().placeOrder(order)
             XCTFail("Expected the store's error")
         } catch let error as CoCartError {
-            XCTAssertEqual(error.errorCode, "cocart_cant_checkout_empty_cart")
+            XCTAssertEqual(error.errorCode, "cocart_cart_empty")
         }
     }
 }

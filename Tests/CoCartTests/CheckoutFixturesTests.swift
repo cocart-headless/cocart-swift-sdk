@@ -20,7 +20,7 @@ final class CheckoutFixturesTests: XCTestCase {
         let files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
             .filter { $0.pathExtension == "json" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        XCTAssertEqual(files.count, 53)
+        XCTAssertEqual(files.count, 63)
 
         var failures: [String] = []
         for file in files {
@@ -100,6 +100,11 @@ final class CheckoutFixturesTests: XCTestCase {
                 return same(error["code"], unknownOutcome.errorCode)
                     ? nil : "error: wanted \(error["code"] ?? ""), got \(String(describing: unknownOutcome.errorCode))"
             }
+            // A 429 is `.rateLimited`, with the wait instead of the code.
+            if case .rateLimited(let retryAfter) = thrown {
+                return error["code"] as? String == "cocart_rate_limit_exceeded" && retryAfter == 20
+                    ? nil : "error: wanted \(error["code"] ?? ""), got rateLimited(\(String(describing: retryAfter)))"
+            }
             return same(error["code"], thrown?.errorCode) ? nil : "error: wanted \(error["code"] ?? ""), got \(String(describing: thrown ?? unknownOutcome.map { $0 as Error }))"
         }
         if let thrown { return "threw \(thrown)" }
@@ -146,7 +151,16 @@ final class CheckoutFixturesTests: XCTestCase {
         func str(_ i: Int) -> String { args[i] as! String }
 
         if call["target"] as? String == "account" {
-            return try await AccountResource(http: http).updateSubscriptionPaymentMethod(num(0), obj(1))
+            let account = AccountResource(http: http)
+            switch call["method"] as! String {
+            case "updateSubscriptionPaymentMethod":
+                return try await account.updateSubscriptionPaymentMethod(num(0), obj(1))
+            case "getPaymentMethods": return try await account.getPaymentMethods()
+            case "addPaymentMethod": return try await account.addPaymentMethod(obj(0))
+            case "deletePaymentMethod": return try await account.deletePaymentMethod(num(0))
+            case "setDefaultPaymentMethod": return try await account.setDefaultPaymentMethod(num(0))
+            case let method: throw CoCartError.validation("unknown account method \(method)")
+            }
         }
 
         let checkout = CheckoutResource(http: http)
@@ -198,6 +212,7 @@ final class CheckoutFixturesTests: XCTestCase {
         case "orderNumber": return result.orderNumber
         case "orderStatus": return result.orderStatus
         case "subscriptionId": return result.subscriptionId
+        case "paymentMethodId": return result.paymentMethodId
         case "redirectUrl": return result.redirectUrl
         case "clientSecret": return result.clientSecret
         case "intentType": return result.intentType

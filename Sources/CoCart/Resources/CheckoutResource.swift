@@ -24,7 +24,8 @@ public final class CheckoutResource {
     /// (`409 cocart_checkout_total_mismatch`). Don't call it just before placing the order.
     ///
     /// - Parameters:
-    ///   - currency: Show prices in this currency (multi-currency stores).
+    ///   - currency: Show prices in this currency. Only the store's own is accepted, unless a plugin
+    ///     on the store adds others; any other is `400 cocart_invalid_currency`.
     ///   - formatted: Amounts formatted for display (`"$18.00"`) instead of minor units (`"1800"`).
     ///   - thumb: `false` leaves each item's `featured_image` empty.
     public func get(currency: String? = nil, formatted: Bool? = nil, thumb: Bool? = nil) async throws -> CoCartResponse {

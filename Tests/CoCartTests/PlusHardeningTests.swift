@@ -24,7 +24,7 @@ final class PlusHardeningTests: XCTestCase {
 
     func testA429ReadsRateLimitRetryAfter() async throws {
         MockURLProtocol.requestHandler = { req in
-            try self.reply(req, 429, ["code": "cocart_rate_limited", "message": "Slow down"],
+            try self.reply(req, 429, ["code": "cocart_rate_limit_exceeded", "message": "Slow down"],
                            headers: ["RateLimit-Retry-After": "7", "Retry-After": "99"])
         }
 
@@ -44,6 +44,20 @@ final class PlusHardeningTests: XCTestCase {
             XCTFail("Expected rateLimited")
         } catch CoCartError.rateLimited(let retryAfter) {
             XCTAssertEqual(retryAfter, 3)
+        }
+    }
+
+    func testA429ReadsTheWaitFromTheBodyWithoutAHeader() async throws {
+        MockURLProtocol.requestHandler = { req in
+            try self.reply(req, 429, ["code": "cocart_rate_limit_exceeded", "message": "Too soon.",
+                                      "data": ["status": 429, "retry_after": 20]])
+        }
+
+        do {
+            _ = try await makeClient().postRaw("cocart/v2/my-account/payment-methods", body: [:])
+            XCTFail("Expected rateLimited")
+        } catch CoCartError.rateLimited(let retryAfter) {
+            XCTAssertEqual(retryAfter, 20)
         }
     }
 

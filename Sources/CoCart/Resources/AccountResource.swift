@@ -240,6 +240,44 @@ public final class AccountResource {
         catch { try handleNoRoute(error) }
     }
 
+    // MARK: - Saved payment methods (CoCart Plus)
+
+    /// The customer's saved payment methods, for every gateway, as a list (read it with
+    /// `toArray()`).
+    public func getPaymentMethods() async throws -> CoCartResponse {
+        try await getRaw("payment-methods")
+    }
+
+    /// Save a payment method to the customer's account without an order: `payment_method`
+    /// (gateway ID, e.g. `stripe`), `payment_data` (the keys the gateway reads, as for
+    /// `CheckoutResource.placeOrder(_:)`), and optionally `is_default`. The gateway must support
+    /// it (`supports.add_payment_method` in `CheckoutResource.getPaymentMethods()`).
+    ///
+    /// Returns a `CheckoutResult`, read as at checkout: `isComplete` once saved
+    /// (`payment_method_added`, with `paymentMethodId`). A card may need 3D Secure:
+    /// `needsConfirmation` gives the `clientSecret` to confirm, then call again with the same
+    /// input; on `needsRedirect`, send the customer to `redirectUrl`, and call again with the same
+    /// input when they come back. A declined card is a failed result, not an error. Adding another
+    /// too soon is `429 cocart_rate_limit_exceeded`.
+    public func addPaymentMethod(_ data: [String: Any]) async throws -> CheckoutResult {
+        CheckoutResult.from(
+            try await postRaw(rawPath("payment-methods"), body: withPaymentDataPairs(data))
+        )
+    }
+
+    /// Delete a saved payment method. Returns it as it was, with `payment_method_deleted` in
+    /// `result`. One a subscription still needs is `409 cocart_payment_method_cannot_be_deleted`.
+    public func deletePaymentMethod(_ id: Int) async throws -> CoCartResponse {
+        do { return try await http.deleteRaw(rawPath("payment-methods/\(id)")) }
+        catch { try handleNoRoute(error) }
+    }
+
+    /// Make a saved payment method the customer's default. Returns it, with
+    /// `default_payment_method_set` in `result`.
+    public func setDefaultPaymentMethod(_ id: Int) async throws -> CoCartResponse {
+        try await postRaw(rawPath("payment-methods/\(id)/default"))
+    }
+
     // MARK: - Order withdrawal (CoCart Plus)
 
     /// Submit an order withdrawal (right of withdrawal) request. Doesn't need the customer

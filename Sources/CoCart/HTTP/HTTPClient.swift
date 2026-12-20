@@ -386,9 +386,11 @@ final class HTTPClient {
         case 404 where code == nil:
             throw CoCartError.notFound(message ?? "Not found")
         case 429:
-            // CoCart Plus sends `RateLimit-Retry-After`; a proxy may send `Retry-After`.
+            // CoCart Plus sends `RateLimit-Retry-After`; a proxy may send `Retry-After`. Adding a
+            // payment method too soon only says it in the body (`data.retry_after`).
             let retryAfter = (headers["ratelimit-retry-after"] ?? headers["retry-after"])
                 .flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+                ?? (body["data"] as? [String: Any])?["retry_after"] as? Int
             throw CoCartError.rateLimited(retryAfter: retryAfter)
         default:
             // A refused state (409) or the server's fault (5xx) is always `.api`, whatever its
