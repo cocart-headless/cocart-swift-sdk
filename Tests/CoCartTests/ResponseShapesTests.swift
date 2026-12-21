@@ -58,7 +58,9 @@ final class ResponseShapesTests: XCTestCase {
     }
 
     func testGetExtensions() throws {
-        XCTAssertNotNil(response(#"{"extensions":{"recurring_totals":{"abc":{}}}}"#).getExtensions()["recurring_totals"])
+        let recurring = response(#"{"extensions":{"recurring_totals":[{"key":"1_month","item_key":"abc"}]}}"#)
+            .getExtensions()["recurring_totals"] as? [[String: Any]]
+        XCTAssertEqual(recurring?.first?["item_key"] as? String, "abc")
         XCTAssertTrue(response(#"{"extensions":[]}"#).getExtensions().isEmpty)
         XCTAssertTrue(try recordedCart().getExtensions().isEmpty)
     }
